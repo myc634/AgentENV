@@ -346,6 +346,7 @@ pub struct FirecrackerSandboxConfig {
     pub common: FirecrackerCommonConfig,
     pub kernel_image: PathBuf,
     pub boot_args: Option<String>,
+    pub free_page_reporting: bool,
     pub vcpu_count: u32,
     pub mem_size_mib: u32,
 }
@@ -373,6 +374,7 @@ impl FirecrackerSandboxConfig {
             common,
             kernel_image,
             boot_args: Some(app_config.firecracker.boot_args),
+            free_page_reporting: app_config.firecracker.free_page_reporting,
             vcpu_count: app_config.machine.vcpu_count,
             mem_size_mib: app_config.machine.mem_size_mib,
         }
@@ -400,6 +402,7 @@ impl FirecrackerSandboxConfig {
             common,
             kernel_image,
             boot_args: Some(config.firecracker.boot_args.clone()),
+            free_page_reporting: config.firecracker.free_page_reporting,
             vcpu_count: config.machine.vcpu_count,
             mem_size_mib: config.machine.mem_size_mib,
         })
@@ -796,6 +799,32 @@ mod tests {
 
     fn test_runtime_policy() -> FirecrackerRuntimePolicy {
         FirecrackerRuntimePolicy::from_app_config(&base_app_config())
+    }
+
+    #[test]
+    fn free_page_reporting_defaults_on_and_follows_worker_config() -> Result<()> {
+        let mut config = base_app_config();
+        assert!(config.firecracker.free_page_reporting);
+        let default = FirecrackerSandboxConfig::new(
+            "firecracker".into(),
+            "vmlinux.bin".into(),
+            "test-tools".into(),
+            "custom-image.json".into(),
+        );
+        assert!(default.free_page_reporting);
+        for enabled in [false, true] {
+            config.firecracker.free_page_reporting = enabled;
+            let cold = FirecrackerSandboxConfig::from_app_config_with_user_image(
+                &config,
+                OverlaybdConfig {
+                    image_config_path: "custom-image.json".into(),
+                    read_only: false,
+                    runtime_upper_mode: UpperMode::LogStructured,
+                },
+            )?;
+            assert_eq!(cold.free_page_reporting, enabled);
+        }
+        Ok(())
     }
 
     #[test]
