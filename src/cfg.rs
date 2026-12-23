@@ -164,6 +164,9 @@ pub struct PosixFsBackendConfig {
 #[derive(Debug, Clone, Config)]
 pub struct FirecrackerConfig {
     pub binary_path: Option<PathBuf>,
+    /// Dedicated, single-VM CPU benchmark worker. Never a tenant request flag.
+    #[config(env = "AENV_FIRECRACKER_BENCHMARK_MODE", default = false)]
+    pub benchmark_mode: bool,
     /// Request free page reporting on the balloon device at cold boot.
     #[config(env = "AENV_FIRECRACKER_FREE_PAGE_REPORTING", default = true)]
     pub free_page_reporting: bool,
@@ -1104,6 +1107,9 @@ impl AppConfig {
     }
 
     fn validate(&self) -> Result<()> {
+        if self.firecracker.benchmark_mode && self.virtualization_mode != VirtualizationMode::Kvm {
+            bail!("firecracker.benchmark_mode requires KVM");
+        }
         self.validate_pool_config()?;
         self.image.cache.gc.validate()?;
         NetworkConfig::validate(&self.network)?;
@@ -1607,6 +1613,24 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
     use tempfile::tempdir;
+
+    #[test]
+    fn benchmark_mode_is_an_opt_in_worker_setting() -> Result<()> {
+        assert!(!AppConfig::default().firecracker.benchmark_mode);
+        let temp = tempdir()?;
+        let path = temp.path().join("benchmark.toml");
+        std::fs::write(&path, "[firecracker]\nbenchmark_mode = true\n")?;
+        let loaded = ConfigManager::new_from_path(&path)?;
+        assert!(loaded.config().firecracker.benchmark_mode);
+        let mut pvm = loaded.config().clone();
+        pvm.virtualization_mode = VirtualizationMode::Pvm;
+        assert!(pvm
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("benchmark_mode"));
+        Ok(())
+    }
 
     #[test]
     fn bundled_default_config_loads() -> Result<()> {

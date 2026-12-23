@@ -1,12 +1,77 @@
 # CPU timing on a disposable worker
 
-These optional tools are for a trusted operator running one benchmark at a time.
-They leave normal server behavior unchanged. Pinning constrains where a thread
-can run. Other processes, interrupts and shared memory traffic can still affect
-the core. Use [benchmark_vcpu.py](benchmark_vcpu.py) separately if the platform
-already supplies an exclusive threaded partition.
+## Integrated worker (experimental)
 
-## Prepare the worker
+Set one flag on a disposable **worker**. The default is off. Existing clients
+and normal workers need no changes.
+
+```toml
+[firecracker]
+benchmark_mode = true
+```
+
+The environment equivalent is `AENV_FIRECRACKER_BENCHMARK_MODE=true`.
+The Docker server image includes the static guest helper. For a native build,
+put it alongside the server binary on the worker.
+
+```sh
+cargo build --locked --release -p agentenv --bin server
+cc -std=c11 -O2 -Wall -Wextra -Werror -static -s scripts/benchmark_pretouch.c -o target/release/benchmark-pretouch
+```
+
+1. Use an existing KVM worker with a private test route. Keep the normal
+   devices, runtime permissions and sandbox network boundaries. Route **only**
+   this experiment there. Run one server and one fresh VM at a time.
+2. Supply exactly two logical CPUs in the server's initial affinity. Pick
+   different physical cores on the same NUMA node, preferably in different L3
+   caches. Reserve the lower-numbered CPU and keep its SMT siblings idle at
+   the physical host. The higher-numbered CPU can be shared. Ensure enough
+   CPU quota for both and enough local memory for a resident guest plus runtime.
+   No host-wide affinity, cgroup, interrupt or SMT settings are changed by the
+   worker. Affinity alone cannot prevent other processes from using a core.
+3. Example for a pre-provisioned pair where CPU 4 is the reserved CPU and
+   CPU 12 is the helper. Keep the worker's normal server options.
+
+   ```sh
+   AENV_FIRECRACKER_BENCHMARK_MODE=true taskset -c 4,12 ./server --config /path/to/config.toml
+   ```
+
+4. Point the CLI at this test route. Request a cold OCI boot, for example
+   `aenv start --cold --cpu 2 --memory 1536 --timeout 600 ubuntu:24.04`.
+   Use a trusted image with executable `/tmp` and enough free guest memory.
+   Pin the **timed command inside the guest** to CPU 0 (e.g. `taskset -c 0`),
+   or use a single-vCPU guest. Other guest CPUs share the helper. Preserve
+   the normal workload, measurement order and score threshold.
+5. Stop the sandbox between trials. Record the admission, pre-touch and
+   placement logs. Check the final placement before accepting the timings.
+   A teardown warning invalidates the trial. Stop the disposable worker and
+   release the operator's reservation when done. To return to ordinary
+   operation, start a fresh server with the flag off and its normal CPU mask.
+
+The server first restricts its own threads to the helper. It checks the
+reserved CPU for at least 98% idle over three seconds, rejects concurrent
+launches and requires at least 1536 MiB of guest RAM. New VMs keep the balloon,
+OOM deflation and DAMON defaults. Benchmark mode overrides free page reporting
+to off. The worker moves only the owned Firecracker `fc_vcpu 0` thread onto the
+reserved CPU. Both CPUs share a NUMA node for first touch. The worker checks
+anonymous page locality (at least 98%) and thread masks before readiness and
+again on normal stop. These checks are samples. They cannot prove uninterrupted
+isolation, especially in nested virtualization.
+
+Before readiness, the worker sends the static helper over authenticated envd.
+The guest checks `MemAvailable`, touches and releases 512 MiB on vCPU 0, then
+removes the helper. A failed check fails startup. This cost precedes all timed
+work. A benchmark worker rejects snapshot restores and fork. Use disposable
+cold boots throughout. Do not pause a benchmark for later resume.
+
+## Manual experiments
+
+The following independent scripts support operator-driven experiments with
+dynamic CPU selection or nested placement. Do not layer them on the integrated
+worker. [benchmark_vcpu.py](benchmark_vcpu.py) is also available for a platform
+that already supplies an exclusive threaded partition.
+
+### Prepare the worker
 
 1. Use an isolated test worker, a fresh cold sandbox and the worker option
    [`AENV_FIRECRACKER_FREE_PAGE_REPORTING=false`](../docs/src/configuration/env-vars.md).
@@ -23,7 +88,7 @@ already supplies an exclusive threaded partition.
    instance socket. Refresh both IDs on every boot or restore. Run the helper
    as the VM owner with access to the VM's procfs entries.
 
-## Place the benchmark
+### Place the benchmark
 
 The [placement context](benchmark_locality.py) is a library for the operator's
 supervisor. For a native worker, import it from the repository root and pass
@@ -63,7 +128,7 @@ the trial. Tear down the disposable instance on error. Always enforce a lifetime
 limit outside the controller to handle abrupt process exit. Never run this
 against a shared production VM.
 
-## Guest pre-touch
+### Guest pre-touch
 
 Build the [helper](benchmark_pretouch.c) on a compatible Linux build node.
 
@@ -93,5 +158,6 @@ pressure. Validate on the target worker before enabling a deployment policy.
 ## Focused tests
 
 ```sh
+cargo test --locked -p agentenv --lib benchmark
 python3 -B -m unittest discover -s scripts/tests -p test_benchmark_locality.py -v
 ```

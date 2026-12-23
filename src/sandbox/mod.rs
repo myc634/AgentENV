@@ -39,9 +39,9 @@ pub use backend::{
 pub use envd::EnvdApi;
 pub(crate) use firecracker::record_startup_pack;
 pub use firecracker::{
-    FirecrackerCaptureArtifacts, FirecrackerCommonConfig, FirecrackerPausedState, FirecrackerPool,
-    FirecrackerRuntimePolicy, FirecrackerSandbox, FirecrackerSandboxConfig,
-    FirecrackerSandboxFactory, FirecrackerSnapshotConfig,
+    configure_benchmark_worker, FirecrackerCaptureArtifacts, FirecrackerCommonConfig,
+    FirecrackerPausedState, FirecrackerPool, FirecrackerRuntimePolicy, FirecrackerSandbox,
+    FirecrackerSandboxConfig, FirecrackerSandboxFactory, FirecrackerSnapshotConfig,
 };
 pub use logs::SandboxLogEntry;
 pub use metrics::SandboxMetric;

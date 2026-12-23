@@ -24,6 +24,9 @@ home_path = "/var/lib/aenv"
 virtualization_mode = "kvm"
 
 [firecracker]
+# Dedicated two-CPU worker only. See scripts/benchmark_locality.md before enabling.
+benchmark_mode = false
+
 # Cold boots only. Disabling reporting can increase host memory consumption.
 free_page_reporting = true
 

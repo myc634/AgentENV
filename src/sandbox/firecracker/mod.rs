@@ -4,6 +4,7 @@
 //! [`FirecrackerSandboxFactory`] which wires sandbox configuration from the
 //! global [`ConfigManager`][crate::cfg::ConfigManager].
 
+mod benchmark;
 mod config;
 mod connector;
 mod factory;
@@ -17,6 +18,7 @@ mod sandbox;
 mod socket;
 mod startup_pack;
 
+pub use benchmark::configure_benchmark_worker;
 pub use config::{
     FirecrackerCommonConfig, FirecrackerRuntimePolicy, FirecrackerSandboxConfig,
     FirecrackerSnapshotConfig,

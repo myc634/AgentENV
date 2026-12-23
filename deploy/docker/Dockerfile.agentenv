@@ -49,6 +49,7 @@ FROM build-deps AS builder
 ARG CARGO_PROFILE
 
 COPY . .
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror -static -s scripts/benchmark_pretouch.c -o /out-benchmark-pretouch
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     cargo build --profile "${CARGO_PROFILE}" \
@@ -119,6 +120,7 @@ COPY --from=deps-stage /workspace/env /workspace/env
 # change does not invalidate its layer. `--chmod=0755` avoids a separate
 # `RUN chmod` layer that would duplicate every binary.
 COPY --from=builder --chmod=0755 /out-uvm-ublk-daemon /usr/local/bin/uvm-ublk-daemon
+COPY --from=builder --chmod=0755 /out-benchmark-pretouch /benchmark-pretouch
 COPY --from=builder --chmod=0755 /out-server /server
 
 COPY config/default.toml /workspace/config/default.toml

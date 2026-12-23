@@ -406,6 +406,11 @@ impl SandboxBackend for FirecrackerSandbox {
         &mut self,
         specs: SandboxForkSpecs<'_>,
     ) -> SandboxCaptureResult<Vec<SandboxForkResult>> {
+        if self.fc_instance.benchmark.is_some() {
+            return Err(SandboxCaptureError::recoverable(anyhow::anyhow!(
+                "benchmark_mode does not support fork"
+            )));
+        }
         // The pause seals writable volumes into their backings with memory.
         let snapshot_config = match FirecrackerSandbox::pause(self).await {
             Ok(snapshot_config) => snapshot_config,
@@ -846,6 +851,13 @@ impl FirecrackerSandbox {
     /// This only waits for the Firecracker API socket to be available and
     /// returns immediately after VM start command is issued.
     pub(crate) async fn start_nowait(&mut self) -> Result<()> {
+        if ConfigManager::global_config().firecracker.benchmark_mode {
+            let LaunchMode::Fresh(config) = &self.launch else {
+                bail!("benchmark_mode requires a cold boot; snapshots retain balloon state");
+            };
+            self.fc_instance.benchmark =
+                Some(super::benchmark::Slot::acquire(config.mem_size_mib).await?);
+        }
         self.prepare_tools_drive().await?;
         self.launch.validate()?;
         trace!("launch config validated");
@@ -930,6 +942,10 @@ impl FirecrackerSandbox {
                 self.initial_guest_drive_mounts.clone(),
             )
             .await?;
+        }
+
+        if let Some(slot) = &self.fc_instance.benchmark {
+            slot.prepare(self.fc_instance.pid()?, envd_instance).await?;
         }
 
         Ok(())
